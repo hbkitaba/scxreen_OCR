@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Screen OCR - 画面切り抜き文字起こし</title>
+    <meta
+      name="description"
+      content="iPad・PC対応の画面切り抜きOCR文字起こしWebアプリ（ブラウザ内OCR + Gemini API ハイブリッド）"
+    />
+    <meta name="theme-color" content="#4f46e5" />
+
+    <!-- iPadOS / iOS PWA Support -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Screen OCR" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img
+            src="./icons/icon.svg"
+            alt=""
+            class="brand-icon"
+            width="32"
+            height="32"
+          />
+          <div>
+            <h1 class="brand-title">Screen OCR</h1>
+            <p class="brand-subtitle">画面・画像の一部を指定して文字起こし</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="engineBadge" class="badge badge-neutral" title="現在のOCRエンジン">
+            ブラウザOCR
+          </span>
+          <button
+            id="btnHistory"
+            type="button"
+            class="btn btn-ghost btn-icon-label"
+            aria-label="履歴を開く"
+          >
+            <span aria-hidden="true">🕒</span>
+            <span class="hide-xs">履歴</span>
+          </button>
+          <button
+            id="btnSettings"
+            type="button"
+            class="btn btn-ghost btn-icon-label"
+            aria-label="設定を開く"
+          >
+            <span aria-hidden="true">⚙️</span>
+            <span class="hide-xs">設定 / APIキー</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- iPad PWA / Usage Hint -->
+      <div id="ipadBanner" class="info-banner hidden" role="status">
+        <div class="info-banner-text">
+          <strong>iPadでの使い方のヒント：</strong>
+          スクリーンショットを撮って「コピーして削除」→下の<strong>「貼り付け」</strong>で素早く範囲選択できます。Safariの「共有」→「ホーム画面に追加」でアプリ化できます。
+        </div>
+        <button
+          id="btnDismissBanner"
+          type="button"
+          class="btn-close-small"
+          aria-label="ヒントを閉じる"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Image Input Toolbar -->
+      <section class="input-bar" aria-label="画像の読み込み方法">
+        <button
+          id="btnCapture"
+          type="button"
+          class="btn btn-primary-soft"
+          title="PC/Macブラウザで画面やウィンドウをキャプチャ"
+        >
+          <span aria-hidden="true">🖥️</span> 画面キャプチャ
+        </button>
+        <button
+          id="btnPaste"
+          type="button"
+          class="btn btn-secondary"
+          title="クリップボードの画像を貼り付け (Ctrl/Cmd+V)"
+        >
+          <span aria-hidden="true">📋</span> 貼り付け
+        </button>
+        <label class="btn btn-secondary file-btn" title="写真・スクリーンショット・画像ファイルを選択">
+          <span aria-hidden="true">🖼️</span> 画像を選択
+          <input
+            id="fileInput"
+            type="file"
+            accept="image/*"
+            class="sr-only"
+          />
+        </label>
+        <label class="btn btn-secondary file-btn" title="カメラで撮影して文字起こし">
+          <span aria-hidden="true">📷</span> カメラ
+          <input
+            id="cameraInput"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="sr-only"
+          />
+        </label>
+        <button
+          id="btnSample"
+          type="button"
+          class="btn btn-ghost"
+          title="テスト用の日英サンプル画像を読み込み"
+        >
+          ✨ サンプル画像
+        </button>
+      </section>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- Left: Canvas Region Selector -->
+        <section class="panel editor-panel" aria-label="範囲選択エディタ">
+          <div class="panel-header">
+            <h2 class="panel-title">1. 文字起こしする範囲を指定</h2>
+            <span id="selectionInfo" class="meta-pill">画像未読込</span>
+          </div>
+
+          <div id="canvasContainer" class="canvas-stage" tabindex="0">
+            <canvas id="imageCanvas"></canvas>
+
+            <div id="emptyState" class="empty-state">
+              <div class="empty-icon" aria-hidden="true">✂️</div>
+              <p class="empty-title">ここに画像をドロップ、または上から読み込み</p>
+              <p class="empty-desc">
+                読み込んだあと、指・Apple Pencil・マウスでドラッグして<br />
+                文字起こししたい部分だけを囲めます。
+              </p>
+              <p id="captureSupportHint" class="empty-hint"></p>
+            </div>
+
+            <div id="dropOverlay" class="drop-overlay hidden">
+              <span>ここに画像をドロップして読み込み</span>
+            </div>
+          </div>
+
+          <div class="editor-controls">
+            <div class="tool-group">
+              <button id="btnZoomOut" type="button" class="btn btn-sm btn-ghost" disabled title="縮小">
+                −
+              </button>
+              <button id="btnZoomFit" type="button" class="btn btn-sm btn-ghost" disabled title="画面に合わせる">
+                全体表示
+              </button>
+              <button id="btnZoomIn" type="button" class="btn btn-sm btn-ghost" disabled title="拡大">
+                ＋
+              </button>
+              <button id="btnRotate" type="button" class="btn btn-sm btn-ghost" disabled title="右に90度回転">
+                ↻ 90°
+              </button>
+              <button id="btnSelectAll" type="button" class="btn btn-sm btn-ghost" disabled>
+                全選択
+              </button>
+              <button id="btnClearSelection" type="button" class="btn btn-sm btn-ghost" disabled>
+                選択解除
+              </button>
+            </div>
+
+            <button id="btnRunOcr" type="button" class="btn btn-primary btn-run" disabled>
+              <span aria-hidden="true">🔍</span>
+              <span id="btnRunOcrLabel">選択範囲をOCR</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Right: OCR Options & Result -->
+        <section class="panel result-panel" aria-label="文字起こし結果">
+          <div class="panel-header">
+            <h2 class="panel-title">2. 文字起こし結果</h2>
+            <div class="crop-preview-wrap" title="OCR対象に切り抜かれた画像プレビュー">
+              <canvas id="cropPreviewCanvas" class="crop-preview hidden"></canvas>
+            </div>
+          </div>
+
+          <div class="ocr-options">
+            <label class="field">
+              <span class="field-label">OCRエンジン</span>
+              <select id="selectEngine" class="select">
+                <option value="auto">自動（キー有→Gemini / 無→ブラウザ）</option>
+                <option value="tesseract">ブラウザOCRのみ（無料・オフライン）</option>
+                <option value="gemini">Gemini APIのみ（高精度）</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span class="field-label">対象言語</span>
+              <select id="selectLang" class="select">
+                <option value="jpn+eng">日本語 ＋ 英語</option>
+                <option value="jpn">日本語のみ</option>
+                <option value="eng">英語のみ</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span class="field-label">出力形式</span>
+              <select id="selectFormat" class="select">
+                <option value="raw">そのまま文字起こし</option>
+                <option value="clean">自然な文章（改行整形）</option>
+                <option value="markdown">Markdown / 表・箇条書き</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- Progress / Error Status -->
+          <div id="statusBox" class="status-box hidden" role="status" aria-live="polite">
+            <div class="status-row">
+              <span id="statusText" class="status-text">準備中...</span>
+              <span id="statusPercent" class="status-percent"></span>
+            </div>
+            <div class="progress-track">
+              <div id="progressBar" class="progress-bar"></div>
+            </div>
+          </div>
+
+          <div id="errorBox" class="error-box hidden" role="alert">
+            <p id="errorText" class="error-text"></p>
+            <button id="btnFallbackTesseract" type="button" class="btn btn-sm btn-secondary hidden">
+              ブラウザOCRでやり直す
+            </button>
+          </div>
+
+          <textarea
+            id="resultText"
+            class="result-textarea"
+            placeholder="ここに文字起こし結果が表示されます（直接編集も可能です）"
+            spellcheck="false"
+          ></textarea>
+
+          <div class="result-footer">
+            <div class="result-meta">
+              <span id="charCount">0 文字</span>
+              <label class="checkbox-label">
+                <input id="chkAutoCopy" type="checkbox" />
+                <span>完了時に自動コピー</span>
+              </label>
+            </div>
+
+            <div class="result-actions">
+              <button id="btnTidyText" type="button" class="btn btn-sm btn-ghost" title="改行や余分な空白を整理">
+                文章整形
+              </button>
+              <button id="btnClearResult" type="button" class="btn btn-sm btn-ghost">
+                クリア
+              </button>
+              <button id="btnCopyResult" type="button" class="btn btn-primary">
+                📋 コピー
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <dialog id="settingsDialog" class="modal" aria-labelledby="settingsTitle">
+      <form method="dialog" class="modal-card" id="settingsForm">
+        <div class="modal-header">
+          <h2 id="settingsTitle">設定 / Gemini API キー</h2>
+          <button type="button" class="btn-close-small" data-close-dialog="settingsDialog" aria-label="閉じる">
+            ✕
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div class="callout">
+            <p>
+              <strong>ハイブリッド動作について：</strong><br />
+              APIキー未設定時はブラウザ内の <strong>Tesseract.js</strong>（無料・端末内処理）で動作します。<br />
+              Google AI Studio の無料APIキーを設定すると、日英混在や細かい文字も高精度に認識する <strong>Gemini API</strong> を利用できます。
+            </p>
+          </div>
+
+          <div class="form-group">
+            <label for="inputApiKey" class="field-label">Gemini API キー（このブラウザの localStorage にのみ保存）</label>
+            <div class="input-row">
+              <input
+                id="inputApiKey"
+                type="password"
+                class="input"
+                placeholder="AIza..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="btnToggleKeyVis" type="button" class="btn btn-ghost btn-sm" aria-label="APIキーを表示切り替え">
+                👁️
+              </button>
+            </div>
+            <p class="field-help">
+              キーは外部サーバーには送信されず、Google Gemini API への直接通信にのみ使用されます。
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Google AI Studio で無料APIキーを取得 ↗
+              </a>
+            </p>
+          </div>
+
+          <div class="form-group">
+            <div class="label-with-action">
+              <label for="selectGeminiModel" class="field-label">使用モデル</label>
+              <button id="btnFetchModels" type="button" class="btn btn-ghost btn-xs">
+                🔄 利用可能なモデルを取得
+              </button>
+            </div>
+            <select id="selectGeminiModel" class="select">
+              <option value="gemini-flash-latest">gemini-flash-latest（推奨・最新Flash）</option>
+              <option value="gemini-flash-lite-latest">gemini-flash-lite-latest（高速・軽量）</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+              <option value="custom">カスタムモデル名を入力...</option>
+            </select>
+            <input
+              id="inputCustomModel"
+              type="text"
+              class="input hidden"
+              placeholder="例: gemini-3.8-flash"
+              spellcheck="false"
+            />
+            <p id="modelStatusMsg" class="field-help"></p>
+          </div>
+
+          <details class="shortcut-details">
+            <summary>iPadの「ショートカット」でさらに素早く使う方法</summary>
+            <ol class="shortcut-steps">
+              <li>iPadの「ショートカット」アプリで新規作成</li>
+              <li>アクション「スクリーンショットを撮る」→「クリップボードにコピー」→「URLを開く（このアプリのURL）」を追加</li>
+              <li>背面タップやコントロールセンター、AssistiveTouchに登録すると、1タップでスクショ後にこのアプリが開きます（アプリ内で「貼り付け」を押すだけ）。</li>
+            </ol>
+          </details>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btnDeleteApiKey" type="button" class="btn btn-danger-soft">
+            キーを削除
+          </button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-dialog="settingsDialog">
+              キャンセル
+            </button>
+            <button id="btnSaveSettings" type="submit" class="btn btn-primary">
+              保存する
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- History Modal -->
+    <dialog id="historyDialog" class="modal" aria-labelledby="historyTitle">
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <h2 id="historyTitle">文字起こし履歴（最新20件）</h2>
+          <button type="button" class="btn-close-small" data-close-dialog="historyDialog" aria-label="閉じる">
+            ✕
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div id="historyList" class="history-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btnClearHistory" type="button" class="btn btn-danger-soft">
+            履歴を全削除
+          </button>
+          <button type="button" class="btn btn-primary" data-close-dialog="historyDialog">
+            閉じる
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
