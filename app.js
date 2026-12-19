@@ -30,6 +30,8 @@ const els = {
   btnSample: document.getElementById('btnSample'),
 
   canvasContainer: document.getElementById('canvasContainer'),
+  canvasScroll: document.getElementById('canvasScroll'),
+  canvasSizer: document.getElementById('canvasSizer'),
   imageCanvas: document.getElementById('imageCanvas'),
   emptyState: document.getElementById('emptyState'),
   captureSupportHint: document.getElementById('captureSupportHint'),
@@ -39,6 +41,7 @@ const els = {
   btnZoomOut: document.getElementById('btnZoomOut'),
   btnZoomFit: document.getElementById('btnZoomFit'),
   btnZoomIn: document.getElementById('btnZoomIn'),
+  btnPanMode: document.getElementById('btnPanMode'),
   btnRotate: document.getElementById('btnRotate'),
   btnSelectAll: document.getElementById('btnSelectAll'),
   btnClearSelection: document.getElementById('btnClearSelection'),
@@ -146,12 +149,22 @@ function updateCharCount() {
 const cropper = new CanvasCropper({
   canvas: els.imageCanvas,
   container: els.canvasContainer,
+  scrollEl: els.canvasScroll,
+  sizerEl: els.canvasSizer,
   previewCanvas: els.cropPreviewCanvas,
-  onChange: ({ hasImage, selection, imageWidth, imageHeight }) => {
+  onChange: ({
+    hasImage,
+    selection,
+    imageWidth,
+    imageHeight,
+    zoom,
+    interactionMode,
+  }) => {
     const controls = [
       els.btnZoomOut,
       els.btnZoomFit,
       els.btnZoomIn,
+      els.btnPanMode,
       els.btnRotate,
       els.btnSelectAll,
       els.btnRunOcr,
@@ -160,6 +173,10 @@ const cropper = new CanvasCropper({
       btn.disabled = !hasImage || isProcessing;
     });
     els.btnClearSelection.disabled = !hasImage || !selection || isProcessing;
+
+    const isPan = interactionMode === 'pan';
+    els.btnPanMode.classList.toggle('is-active', hasImage && isPan);
+    els.btnPanMode.setAttribute('aria-pressed', String(hasImage && isPan));
 
     if (!hasImage) {
       els.canvasContainer.classList.remove('has-image');
@@ -172,11 +189,12 @@ const cropper = new CanvasCropper({
     els.canvasContainer.classList.add('has-image');
     els.emptyState.classList.add('hidden');
 
+    const zoomTag = Math.abs(zoom - 1) > 0.02 ? ` (${Math.round(zoom * 100)}%)` : '';
     if (selection) {
-      els.selectionInfo.textContent = `選択: ${selection.w} × ${selection.h} px`;
+      els.selectionInfo.textContent = `選択: ${selection.w} × ${selection.h} px${zoomTag}`;
       els.btnRunOcrLabel.textContent = '選択範囲をOCR';
     } else {
-      els.selectionInfo.textContent = `全体: ${imageWidth} × ${imageHeight} px`;
+      els.selectionInfo.textContent = `全体: ${imageWidth} × ${imageHeight} px${zoomTag}`;
       els.btnRunOcrLabel.textContent = '画像全体をOCR';
     }
   },
@@ -652,6 +670,15 @@ document.addEventListener('drop', async (e) => {
 els.btnZoomIn.addEventListener('click', () => cropper.zoomBy(1.25));
 els.btnZoomOut.addEventListener('click', () => cropper.zoomBy(0.8));
 els.btnZoomFit.addEventListener('click', () => cropper.resetView());
+els.btnPanMode.addEventListener('click', () => {
+  const next = cropper.interactionMode === 'pan' ? 'select' : 'pan';
+  cropper.setInteractionMode(next);
+  showToast(
+    next === 'pan'
+      ? '移動モード：ドラッグで拡大画像をスクロールできます'
+      : '範囲選択モード：ドラッグで切り抜き範囲を指定できます'
+  );
+});
 els.btnRotate.addEventListener('click', () => cropper.rotate90());
 els.btnSelectAll.addEventListener('click', () => cropper.selectAll());
 els.btnClearSelection.addEventListener('click', () => cropper.clearSelection());

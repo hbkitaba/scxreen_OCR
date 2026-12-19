@@ -6,14 +6,66 @@ let tesseractScriptPromise = null;
 let cachedWorker = null;
 let cachedWorkerLang = null;
 
+const JP_CHAR_CLASS =
+  '[\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FFF\\u3400-\\u4DBF\\uF900-\\uFAFF\\u3001-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFEEー々〆ヵヶ]';
+const JP_WORD_CLASS =
+  '[\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FFF\\u3400-\\u4DBF\\uF900-\\uFAFFー々〆ヵヶ]';
+const JP_PUNCT_CLASS = '[、。・「」『』【】（）！？：；〜，．]';
+
+const RE_JP_SPACE_JP = new RegExp(
+  `(${JP_CHAR_CLASS})[ \\u00A0\\t]+(${JP_CHAR_CLASS})`,
+  'g'
+);
+const RE_PUNCT_SPACE_ALNUM = new RegExp(
+  `(${JP_PUNCT_CLASS})[ \\u00A0\\t]+([A-Za-z0-9])`,
+  'g'
+);
+const RE_ALNUM_SPACE_PUNCT = new RegExp(
+  `([A-Za-z0-9])[ \\u00A0\\t]+(${JP_PUNCT_CLASS})`,
+  'g'
+);
+const RE_DIGIT_SPACE_JP = new RegExp(
+  `([0-9])[ \\u00A0\\t]+(${JP_WORD_CLASS})`,
+  'g'
+);
+const RE_JP_SPACE_DIGIT = new RegExp(
+  `(${JP_WORD_CLASS})[ \\u00A0\\t]+([0-9])`,
+  'g'
+);
+
 /**
- * Clean up unnatural line breaks while keeping paragraph breaks and bullet lists.
+ * Remove extraneous spaces inserted between Japanese characters/punctuation by OCR,
+ * while preserving spaces between English words.
+ * @param {string} text
+ * @returns {string}
+ */
+export function cleanJapaneseSpacing(text) {
+  if (!text) return '';
+  let result = text;
+  let prev;
+  // Repeat to collapse overlapping pairs such as "以 前 は"
+  do {
+    prev = result;
+    result = result.replace(RE_JP_SPACE_JP, '$1$2');
+  } while (result !== prev);
+
+  result = result
+    .replace(RE_PUNCT_SPACE_ALNUM, '$1$2')
+    .replace(RE_ALNUM_SPACE_PUNCT, '$1$2')
+    .replace(RE_DIGIT_SPACE_JP, '$1$2')
+    .replace(RE_JP_SPACE_DIGIT, '$1$2');
+
+  return result;
+}
+
+/**
+ * Clean up unnatural line breaks and Japanese OCR spacing while keeping paragraph breaks and bullet lists.
  * @param {string} rawText
  * @returns {string}
  */
 export function tidyOcrText(rawText) {
   if (!rawText) return '';
-  const normalized = rawText.replace(/\r\n?/g, '\n').trim();
+  const normalized = cleanJapaneseSpacing(rawText.replace(/\r\n?/g, '\n')).trim();
   const paragraphs = normalized.split(/\n{2,}/);
 
   const cleanedParagraphs = paragraphs.map((para) => {
@@ -142,6 +194,10 @@ export async function runTesseractOcr(
   const result = await cachedWorker.recognize(preparedCanvas);
   let text = (result?.data?.text || '').trim();
 
+  if (lang.includes('jpn')) {
+    text = cleanJapaneseSpacing(text);
+  }
+
   if (format === 'clean') {
     text = tidyOcrText(text);
   }
@@ -153,10 +209,10 @@ export async function runTesseractOcr(
 function buildGeminiPrompt(lang, format) {
   const langInstruction =
     lang === 'jpn'
-      ? '画像内の日本語テキストを正確に文字起こししてください。'
+      ? '画像内の日本語テキストを正確に文字起こししてください。日本語の文字間に不要な半角スペースを入れないでください。'
       : lang === 'eng'
         ? 'Transcribe all English text visible in the image accurately.'
-        : '画像内の日本語および英語のテキストを正確に文字起こししてください。';
+        : '画像内の日本語および英語のテキストを正確に文字起こししてください。日本語の文字間に不要な半角スペースを入れないでください。';
 
   let formatInstruction =
     '見たままの改行・語順をできるだけ保ち、読み取れたテキストのみを出力してください。余計な前置き、解説、```コードブロックでの囲みは付けないでください。';

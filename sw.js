@@ -1,4 +1,4 @@
-const APP_CACHE = 'screen-ocr-app-v1';
+const APP_CACHE = 'screen-ocr-app-v2';
 const RUNTIME_CACHE = 'screen-ocr-runtime-v1';
 
 const APP_ASSETS = [

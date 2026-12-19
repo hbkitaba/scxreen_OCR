@@ -143,6 +143,9 @@
 
           <div id="canvasContainer" class="canvas-stage" tabindex="0">
             <canvas id="imageCanvas"></canvas>
+            <div id="canvasScroll" class="canvas-scroll hidden">
+              <div id="canvasSizer" class="canvas-sizer"></div>
+            </div>
 
             <div id="emptyState" class="empty-state">
               <div class="empty-icon" aria-hidden="true">✂️</div>
@@ -169,6 +172,16 @@
               </button>
               <button id="btnZoomIn" type="button" class="btn btn-sm btn-ghost" disabled title="拡大">
                 ＋
+              </button>
+              <button
+                id="btnPanMode"
+                type="button"
+                class="btn btn-sm btn-ghost"
+                disabled
+                aria-pressed="false"
+                title="ドラッグで画像をスクロール移動するモードを切り替え"
+              >
+                ✋ 移動
               </button>
               <button id="btnRotate" type="button" class="btn btn-sm btn-ghost" disabled title="右に90度回転">
                 ↻ 90°

@@ -288,6 +288,12 @@ body {
   color: var(--text);
 }
 
+.btn-ghost.is-active {
+  background: var(--primary-soft);
+  color: var(--primary-soft-text);
+  border-color: var(--primary);
+}
+
 .btn-danger-soft {
   background: var(--danger-soft);
   color: var(--danger);
@@ -357,9 +363,6 @@ body {
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   user-select: none;
   -webkit-user-select: none;
   outline: none;
@@ -369,22 +372,54 @@ body {
   border-style: solid;
   border-color: var(--border);
   background: #0f172a;
-  touch-action: none;
 }
 
 #imageCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.canvas-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  z-index: 2;
+}
+
+.canvas-sizer {
+  min-width: 100%;
+  min-height: 100%;
   touch-action: none;
   cursor: crosshair;
 }
 
+.canvas-stage.pan-mode .canvas-sizer {
+  touch-action: pan-x pan-y;
+  cursor: grab;
+}
+
+.canvas-stage.pan-mode.is-panning .canvas-sizer {
+  cursor: grabbing;
+}
+
 .empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   padding: 24px 18px;
+  margin: auto;
   max-width: 460px;
   pointer-events: none;
+  z-index: 3;
 }
 
 .empty-icon {
